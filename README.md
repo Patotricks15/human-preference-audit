@@ -41,12 +41,34 @@ position while keeping content labels fixed changed the chosen response in
 59.4%. These exploratory estimates have substantial uncertainty and are not
 proof that the baseline is better.
 
+### Agreement and paired comparison
+
+The plot compares agreement with SHP's inferred label, not preference quality.
+Across the same posts, the model's average agreement minus the length
+baseline is −4.7 percentage points (paired bootstrap 95% interval −21.1 to
++11.7). The interval includes zero, and this nonrepresentative pilot cannot
+establish which approach is better. The histogram shows per-post differences;
+model agreement for a post is the mean across its four prompt conditions.
+
+![Agreement and paired difference versus the length baseline](figures/agreement.png)
+
+### Sensitivity to labels and order
+
+The dashed line is 50%, the balanced reference for label/position rates.
+Flip rates compare the same response pair after changing only the indicated
+factor. All intervals resample complete posts, preserving their four
+observations; they do not correct for multiple comparisons.
+
+![Label, position and choice-flip sensitivity](figures/sensitivity.png)
+
 ## Reproduce
 
 Python 3.12; dependencies are in `requirements.txt`. Download the dataset
 locally; the script checks its SHA-256 and does not redistribute posts:
 
 ```bash
+python -m pip install -r requirements.txt
+python visualize.py
 mkdir -p data
 curl -fL 'https://huggingface.co/datasets/stanfordnlp/SHP/resolve/refs%2Fconvert%2Fparquet/default/test/0000.parquet' -o data/test.parquet
 python audit.py --output results-new
@@ -57,5 +79,7 @@ The pinned model revision must already be cached; inference is offline. Pass an
 empty `--output` directory for another run. Results contain hashed example
 identifiers, domain and derived labels, not raw posts or comments. Consult the
 dataset card and applicable Reddit terms before redistributing source text.
+The plotting command uses the bundled results, without model inference or
+dataset access; use `--results` to plot a new run.
 
 Source: [Ethayarajh et al., *Understanding Dataset Difficulty with V-Usable Information* (2022)](https://proceedings.mlr.press/v162/ethayarajh22a.html).

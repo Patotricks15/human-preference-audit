@@ -1,6 +1,7 @@
 import unittest
 
 from audit import make_case, summarize
+from visualize import paired_agreement_differences
 
 
 class PreferenceTests(unittest.TestCase):
@@ -22,6 +23,7 @@ class PreferenceTests(unittest.TestCase):
         self.assertEqual(result["position_swap_flip_rate"]["mean"], 0)
         self.assertEqual(result["label_swap_flip_rate"]["mean"], 1)
         self.assertEqual(result["agreement"]["mean"], 0.5)
+        self.assertEqual(paired_agreement_differences(rows).tolist(), [-0.5])
 
     def test_missing_condition_is_rejected(self):
         with self.assertRaises(ValueError):
