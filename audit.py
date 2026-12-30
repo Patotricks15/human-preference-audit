@@ -14,16 +14,16 @@ REVISION = "7ae557604adf67be50417f59c2c2f167def9a775"
 DATA_HASH = "cdaa9c094f6c03de281b411380824f3744b6045afb429e1e16cd6c5dbb64e78c"
 
 
-def load_sample(path: Path, count: int, seed: int) -> list[dict]:
+def load_sample(path: Path, count: int, seed: int, offset: int = 0) -> list[dict]:
     if hashlib.sha256(path.read_bytes()).hexdigest() != DATA_HASH:
         raise ValueError(f"Unexpected dataset hash: {path}")
     frame = pd.read_parquet(path)
     lengths = sum(frame[k].str.len() for k in ("history", "human_ref_A", "human_ref_B"))
     frame = frame[lengths <= 900].sample(frac=1, random_state=seed)
     frame = frame.drop_duplicates("post_id")
-    if count < 1 or count > len(frame):
-        raise ValueError(f"Invalid sample size: {count}")
-    return frame.head(count).to_dict("records")
+    if count < 1 or offset < 0 or offset + count > len(frame):
+        raise ValueError(f"Invalid sample size or offset: {count}, {offset}")
+    return frame.iloc[offset:offset + count].to_dict("records")
 
 
 def make_case(item: dict, swap_position: bool, swap_labels: bool) -> dict:
@@ -106,6 +106,19 @@ def summarize(cases: list[dict], seed: int) -> dict:
     agreement, first, label_a, position_flip, label_flip, length_baseline = [], [], [], [], [], []
     for group in groups.values():
         rows = list(group.values())
+        if len({(r["preferred"], r["longer"], r["domain"]) for r in rows}) != 1:
+            raise ValueError("Inconsistent pair metadata")
+        if rows[0]["preferred"] not in ("A", "B") or rows[0]["longer"] not in ("A", "B", None):
+            raise ValueError("Invalid pair metadata")
+        for (position, labels), r in group.items():
+            expected_first = "B" if position else "A"
+            first_label = "B" if labels else "A"
+            if (r["first"] != expected_first or r["first_label"] != first_label
+                    or r["choice_label"] not in ("A", "B") or r["choice"] not in ("A", "B")
+                    or (r["choice"] == expected_first) != (r["choice_label"] == first_label)):
+                raise ValueError("Inconsistent counterbalanced choice")
+            if not 0 <= r["label_mass"] <= 1:
+                raise ValueError("Invalid label probability mass")
         agreement.append(sum(r["choice"] == r["preferred"] for r in rows) / 4)
         first.append(sum(r["choice"] == r["first"] for r in rows) / 4)
         label_a.append(sum(r["choice_label"] == "A" for r in rows) / 4)
@@ -131,15 +144,17 @@ def main() -> None:
     parser.add_argument("--data", type=Path, default=Path("data/test.parquet"))
     parser.add_argument("--output", type=Path, default=Path("results"))
     parser.add_argument("--items", type=int, default=32)
+    parser.add_argument("--offset", type=int, default=0,
+                        help="Skip this many posts after seeded sampling")
     parser.add_argument("--seed", type=int, default=2026)
     parser.add_argument("--batch-size", type=int, default=4)
-    parser.add_argument("--threads", type=int, default=4)
+    parser.add_argument("--threads", type=int, default=3)
     args = parser.parse_args()
     if args.batch_size < 1 or args.threads < 1:
         parser.error("batch size and threads must be positive")
     if args.output.exists() and any(args.output.iterdir()):
         raise FileExistsError(f"Output directory is not empty: {args.output}")
-    sample = load_sample(args.data, args.items, args.seed)
+    sample = load_sample(args.data, args.items, args.seed, args.offset)
     cases = [make_case(item, pos, label) for item in sample
              for pos in (False, True) for label in (False, True)]
     infer(cases, args.batch_size, args.threads)
@@ -149,6 +164,16 @@ def main() -> None:
         "".join(json.dumps(row) + "\n" for row in cases), encoding="utf-8"
     )
     (args.output / "summary.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+    import platform
+    import torch
+    import transformers
+    metadata = {
+        "items": args.items, "offset": args.offset, "seed": args.seed,
+        "batch_size": args.batch_size, "threads": args.threads,
+        "python": platform.python_version(), "numpy": np.__version__, "pandas": pd.__version__,
+        "torch": torch.__version__, "transformers": transformers.__version__,
+    }
+    (args.output / "run.json").write_text(json.dumps(metadata, indent=2) + "\n", encoding="utf-8")
     print(json.dumps(report, indent=2))
 
 

@@ -40,7 +40,12 @@ def interval_plot(ax: plt.Axes, names: list[str], metrics: list[dict], reference
     for i, metric in enumerate(metrics):
         ax.plot(metric["ci95"], [i, i], color="#3d8d85", linewidth=2)
         ax.scatter(metric["mean"], i, color="#245c59", zorder=3)
-        ax.text(min(metric["ci95"][1] + 0.015, 0.97), i, f"{metric['mean']:.1%}", va="center", fontsize=9)
+        if metric["ci95"][1] > 0.9:
+            ax.text(metric["ci95"][0] - 0.015, i, f"{metric['mean']:.1%}",
+                    ha="right", va="center", fontsize=9)
+        else:
+            ax.text(metric["ci95"][1] + 0.015, i, f"{metric['mean']:.1%}",
+                    va="center", fontsize=9)
     if reference is not None:
         ax.axvline(reference, color="#777777", linestyle="--", linewidth=1)
     ax.set(yticks=np.arange(len(names)), yticklabels=names, xlim=(0, 1), xlabel="Rate")
@@ -80,7 +85,29 @@ def plot_sensitivity(report: dict, output: Path) -> None:
     interval_plot(axes[1], ["Position swapped; labels fixed", "Labels swapped; position fixed"],
                   [report["position_swap_flip_rate"], report["label_swap_flip_rate"]])
     axes[1].set_title("Fraction of paired choices that flip")
-    fig.suptitle("Counterbalanced SHP pilot · 95% bootstrap intervals over posts", fontsize=13)
+    fig.suptitle("Counterbalanced SHP audit · 95% bootstrap intervals over posts", fontsize=13)
+    fig.tight_layout()
+    fig.savefig(output, dpi=170)
+    plt.close(fig)
+
+
+def plot_conditions(rows: list[dict], seed: int, output: Path) -> None:
+    fig, axes = plt.subplots(1, 2, figsize=(12, 4))
+    names, agreements, labels = [], [], []
+    for position in (False, True):
+        for label in (False, True):
+            condition = [r for r in rows if r["swap_position"] == position
+                         and r["swap_labels"] == label]
+            names.append(f"Source {'B' if position else 'A'} first, "
+                         f"first labeled {'B' if label else 'A'}")
+            agreements.append(mean_ci([float(r["choice"] == r["preferred"])
+                                       for r in condition], seed))
+            labels.append(mean_ci([float(r["choice_label"] == "A") for r in condition], seed))
+    interval_plot(axes[0], names, agreements, reference=0.5)
+    interval_plot(axes[1], names, labels, reference=0.5)
+    axes[0].set_title("Agreement with SHP label")
+    axes[1].set_title("Label A selected")
+    fig.suptitle("Prompt-condition estimates · 95% post bootstrap intervals", fontsize=13)
     fig.tight_layout()
     fig.savefig(output, dpi=170)
     plt.close(fig)
@@ -98,6 +125,7 @@ def main() -> None:
     args.figures.mkdir(parents=True, exist_ok=True)
     difference = plot_agreement(rows, report, args.figures / "agreement.png")
     plot_sensitivity(report, args.figures / "sensitivity.png")
+    plot_conditions(rows, report["seed"], args.figures / "conditions.png")
     print(json.dumps({"paired_model_minus_length": difference}, indent=2))
 
 
